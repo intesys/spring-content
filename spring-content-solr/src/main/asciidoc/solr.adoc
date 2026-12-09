@@ -68,7 +68,7 @@ public static class ApplicationConfig {
 
     @Bean                                   <3>
     public SolrClient solrClient() {
-        return new HttpSolrClient.Builder("http://localhost:8983/solr/solr").build();
+        return new HttpJdkSolrClient.Builder("http://localhost:8983/solr/solr").build();
     }
 
 }
