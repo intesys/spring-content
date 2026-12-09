@@ -1,5 +1,13 @@
 name: Dependabot auto-merge
-on: pull_request_target
+
+# Runs on pull_request (not pull_request_target, which GitHub blocks by default on
+# public repositories). For pull requests opened by Dependabot, the permissions
+# below raise the otherwise read-only GITHUB_TOKEN. With pull_request the
+# workflow file comes from the pull request's branch, so keep this file in sync
+# on main and support/spring-boot-3.
+on:
+  pull_request:
+    branches: [ main, support/spring-boot-3 ]
 
 permissions:
   contents: write
@@ -9,48 +17,52 @@ permissions:
 jobs:
   automerge:
     runs-on: ubuntu-latest
-    if: ${{ github.actor == 'dependabot[bot]' }}
+    timeout-minutes: 90
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'intesys/spring-content'
     steps:
       - name: Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v1.1.1
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: '${{ secrets.GITHUB_TOKEN }}'
 
       # Only patch updates are eligible for auto-approve / auto-merge.
       # Minor and major updates are left open for manual review.
-      - name: Auto approve patch PRs
-        if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
-        uses: hmarr/auto-approve-action@v2.0.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Approve patch PRs
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr review --approve "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Wait for the PR Validation build to finish (green) before merging, so a
       # patch is only auto-merged on a passing build. Waiting for `build` first
       # fails fast if it goes red (the validation job below is skipped when the
       # build fails, so its check would otherwise never conclude).
       - name: Wait for build to pass
-        if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
-        uses: lewagon/wait-on-check-action@v1.3.4
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        uses: lewagon/wait-on-check-action@v1.9.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           check-name: build
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+          allowed-conclusions: success
           wait-interval: 30
 
       # Also require the getting-started validation to be green.
       - name: Wait for getting-started validation to pass
-        if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
-        uses: lewagon/wait-on-check-action@v1.3.4
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        uses: lewagon/wait-on-check-action@v1.9.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           check-name: validate-with-gettingstarteds
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+          allowed-conclusions: success
           wait-interval: 30
 
       - name: Enable auto-merge for Dependabot patch PRs
-        if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
