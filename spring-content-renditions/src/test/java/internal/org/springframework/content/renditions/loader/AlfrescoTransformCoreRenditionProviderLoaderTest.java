@@ -51,8 +51,9 @@ class AlfrescoTransformCoreRenditionProviderLoaderTest {
     @Mock
     private RestTemplate restTemplate;
 
-    @Mock
-    private DefaultListableBeanFactory registry;
+    // A real (empty) factory: Mockito's default inline mock maker cannot
+    // retransform DefaultListableBeanFactory's class hierarchy.
+    private final DefaultListableBeanFactory registry = new DefaultListableBeanFactory();
 
     private AlfrescoTransformCoreRenditionProviderLoader loader;
 
@@ -70,7 +71,6 @@ class AlfrescoTransformCoreRenditionProviderLoaderTest {
         when(restTemplate.getForObject(anyString(), eq(AlfrescoTransformCoreConfig.class))).thenReturn(mockConfig);
         when(mockConfig.getTransformers()).thenReturn(getTransformers());
         when(restTemplate.getForEntity(anyString(), eq(String.class))).thenReturn(new ResponseEntity<>("OK", HttpStatus.OK));
-        when(registry.getBeanDefinitionNames()).thenReturn(new String[0]);
 
         assertDoesNotThrow(() -> loader.loadBeans());
     }
