@@ -22,9 +22,9 @@ import static org.hamcrest.Matchers.hasItemInArray;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
-import static org.mockito.Matchers.anyObject;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -92,7 +92,7 @@ public class PdfToJpegRendererTest {
 				@BeforeEach
 				void init() throws Exception {
 					doc = mock(PDDocument.class);
-					when(pdf.load(anyObject())).thenReturn(doc);
+					when(pdf.load(any())).thenReturn(doc);
 					pdfRenderer = mock(PDFRenderer.class);
 					when(pdf.renderer(doc)).thenReturn(pdfRenderer);
 
@@ -119,7 +119,7 @@ public class PdfToJpegRendererTest {
 					@DisplayName("should output the rendered image")
 					void shouldOutputRenderedImage() throws Exception {
 						whenConverting();
-						verify(pdf).writeImage(anyObject(), eq("jpeg"), isA(OutputStream.class));
+						verify(pdf).writeImage(any(), eq("jpeg"), isA(OutputStream.class));
 					}
 
 					@Nested
@@ -154,7 +154,7 @@ public class PdfToJpegRendererTest {
 
 					@BeforeEach
 					void init() throws Exception {
-						doThrow(IOException.class).when(pdf).load(anyObject());
+						doThrow(IOException.class).when(pdf).load(any());
 					}
 
 					@Test
