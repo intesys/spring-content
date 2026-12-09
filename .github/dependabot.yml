@@ -31,6 +31,13 @@ updates:
   - dependency-name: jakarta.persistence:jakarta.persistence-api
     versions:
       - ">=3.2.0, <3.3.0"
+  # Spring Cloud 2026.0 is built on Spring Boot 4.2 and drops Spring Cloud
+  # Contract from the release train (spring-content-metadata-extraction uses
+  # spring-cloud-starter-contract-stub-runner). Remove this rule when main moves
+  # to Spring Boot 4.2, upgrading Spring Cloud and pinning Contract together.
+  - dependency-name: org.springframework.cloud:*
+    versions:
+    - ">= 2026.0.a"
 # Spring Boot 3.x line (support/spring-boot-3 branch, maintained alongside main).
 # Same configuration as the main entry. NOTE: main now tracks Boot 4 / Jakarta EE
 # 11 while this line stays on Boot 3 / Jakarta EE 10, so some ignore rules (e.g.
