@@ -27,7 +27,7 @@ import static org.hamcrest.Matchers.hasItemInArray;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
-import static org.mockito.Matchers.anyObject;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -77,7 +77,7 @@ public class WordToJpegRendererTest {
 				Context("given an input stream and a mimetype", () -> {
 					BeforeEach(() -> {
 						doc = mock(XWPFDocument.class);
-						when(poi.xwpfDocument(anyObject())).thenReturn(doc);
+						when(poi.xwpfDocument(any())).thenReturn(doc);
 						props = mock(POIXMLProperties.class);
 						when(doc.getProperties()).thenReturn(props);
 
@@ -91,7 +91,7 @@ public class WordToJpegRendererTest {
 						BeforeEach(() -> {
 							doc = mock(XWPFDocument.class);
 							doThrow(NotOfficeXmlFileException.class).when(poi)
-									.xwpfDocument(anyObject());
+									.xwpfDocument(any());
 						});
 						It("should throw a RenditionException", () -> {
 							assertThat(e, is(not(nullValue())));
@@ -101,7 +101,7 @@ public class WordToJpegRendererTest {
 					Context("when the word document fails to return properties", () -> {
 						BeforeEach(() -> {
 							doc = mock(XWPFDocument.class);
-							when(poi.xwpfDocument(anyObject())).thenReturn(doc);
+							when(poi.xwpfDocument(any())).thenReturn(doc);
 							props = mock(POIXMLProperties.class);
 								doThrow(POIXMLException.class).when(doc).getProperties();
 						});
@@ -113,7 +113,7 @@ public class WordToJpegRendererTest {
 					Context("when the word document fails to return a thumbnail", () -> {
 						BeforeEach(() -> {
 							doc = mock(XWPFDocument.class);
-							when(poi.xwpfDocument(anyObject())).thenReturn(doc);
+							when(poi.xwpfDocument(any())).thenReturn(doc);
 							props = mock(POIXMLProperties.class);
 							when(doc.getProperties()).thenReturn(props);
 							doThrow(IOException.class).when(props).getThumbnailImage();

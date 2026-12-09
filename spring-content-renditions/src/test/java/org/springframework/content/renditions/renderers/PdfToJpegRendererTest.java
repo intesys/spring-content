@@ -28,7 +28,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
-import static org.mockito.Matchers.anyObject;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -78,7 +78,7 @@ public class PdfToJpegRendererTest {
 				Context("given an input stream and a mimetype", () -> {
 					BeforeEach(() -> {
 						doc = mock(PDDocument.class);
-						when(pdf.load(anyObject())).thenReturn(doc);
+						when(pdf.load(any())).thenReturn(doc);
 						pdfRenderer = mock(PDFRenderer.class);
 						when(pdf.renderer(doc)).thenReturn(pdfRenderer);
 
@@ -92,7 +92,7 @@ public class PdfToJpegRendererTest {
 							verify(pdfRenderer).renderImageWithDPI(0, 300, ImageType.RGB);
 						});
 						It("should output the rendered image", () -> {
-							verify(pdf).writeImage(anyObject(), eq("jpeg"), isA(OutputStream.class));
+							verify(pdf).writeImage(any(), eq("jpeg"), isA(OutputStream.class));
 						});
 						Context("when the pdf document fails to return a thumbnail", () -> {
 							BeforeEach(() -> {
@@ -109,7 +109,7 @@ public class PdfToJpegRendererTest {
 					});
 					Context("when the input stream is not a valid pdf file", () -> {
 						BeforeEach(() -> {
-							doThrow(IOException.class).when(pdf).load(anyObject());
+							doThrow(IOException.class).when(pdf).load(any());
 						});
 						It("should throw a RenditionException", () -> {
 							assertThat(e, is(not(nullValue())));

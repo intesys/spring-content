@@ -29,7 +29,6 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyObject;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -74,7 +73,7 @@ public class SolrFulltextIndexServiceImplTest {
                 Context(format("when solr throws a %s", ex.getClass().getSimpleName()), () -> {
 
                     BeforeEach(() -> {
-                        when(solr.request(anyObject(), any())).thenThrow(ex);
+                        when(solr.request(any(), any())).thenThrow(ex);
                     });
 
                     It("should throw a StoreAccessException", () -> {
@@ -109,7 +108,7 @@ public class SolrFulltextIndexServiceImplTest {
                 Context(format("when solr throws a %s", ex.getClass().getSimpleName()), () -> {
 
                     BeforeEach(() -> {
-                        when(solr.request(anyObject(), any())).thenThrow(ex);
+                        when(solr.request(any(), any())).thenThrow(ex);
                     });
 
                     It("should throw a StoreAccessException", () -> {
