@@ -86,3 +86,23 @@ updates:
   - dependency-name: org.springframework.cloud:*
     versions:
     - ">= 2025.1.a"
+  # Spring Vault 4.x is built on Spring Framework 7 (Boot 4); 3.x is the
+  # Framework 6 / Boot 3 generation.
+  - dependency-name: org.springframework.vault:*
+    versions:
+    - ">= 4.a"
+  # Spring Cloud GCP 8.x is built on Spring Framework 7 (Boot 4); 7.x is the
+  # last Boot 3.x-compatible generation.
+  - dependency-name: com.google.cloud:spring-cloud-gcp-*
+    versions:
+    - ">= 8.a"
+  # Hibernate ORM 7 implements Jakarta Persistence 3.2 (EE 11) and is the version
+  # Boot 4 manages; Boot 3.x manages Hibernate 6.x.
+  - dependency-name: org.hibernate.orm:*
+    versions:
+    - ">= 7.a"
+  # Testcontainers 2.x (renamed module artifacts, no JUnit 4) is the version
+  # Boot 4 manages; Boot 3.x manages 1.x.
+  - dependency-name: org.testcontainers:*
+    versions:
+    - ">= 2.a"
