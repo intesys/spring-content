@@ -4,11 +4,11 @@ Guidelines for writing, modifying, and reviewing code across the **Spring Conten
 
 **Project coordinates**
 - **GroupId:** `it.intesys`
-- **Current version:** `4.0.0-SNAPSHOT`
-- **Java:** 21
-- **Maven wrapper:** `./mvnw` (bundled Maven 3.6.3)
-- **Spring Boot:** 4.0.5
-- **Spring Cloud:** 2025.1.1
+- **Current version:** `4.1.0-SNAPSHOT`
+- **Java:** 25
+- **Maven wrapper:** `./mvnw` (bundled Maven 3.10.2)
+- **Spring Boot:** 4.2.0
+- **Spring Cloud:** 2026.0.0
 
 ## When to Use
 

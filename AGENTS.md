@@ -4,8 +4,8 @@ High-signal facts to avoid guessing wrong in this multi-module Java/Maven repo.
 
 ## Project Basics
 
-- **Group**: `it.intesys` | **Java**: 25 | **Maven**: wrapper (`./mvnw`) uses 3.6.3
-- **Boot**: 4.0.5 | **Spring Cloud**: 2025.1.1
+- **Group**: `it.intesys` | **Java**: 25 | **Maven**: wrapper (`./mvnw`) uses 3.10.2
+- **Boot**: 4.2.0 | **Spring Cloud**: 2026.0.0
 - **Maintained by Intesys**; forked from `paulcwarren/spring-content`.
 
 ## Build Commands
