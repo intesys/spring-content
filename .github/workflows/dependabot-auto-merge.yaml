@@ -60,9 +60,15 @@ jobs:
           allowed-conclusions: success
           wait-interval: 30
 
-      - name: Enable auto-merge for Dependabot patch PRs
+      # Merge directly: the steps above already require both checks to be green.
+      # GitHub auto-merge (`gh pr merge --auto`) cannot be used here, because it
+      # needs merge-gating protection rules on the target branch ("Protected
+      # branch rules not configured for this branch"). A merge made with
+      # GITHUB_TOKEN does not trigger other workflows, so Main Build runs on the
+      # next push.
+      - name: Merge Dependabot patch PRs
         if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: gh pr merge --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
