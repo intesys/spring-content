@@ -48,7 +48,7 @@ Integrates with Spring Data, Spring Data REST and Apache Solr</description>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <spring-content.version>${project.version}</spring-content.version>
-        <springboot-version>4.1.0</springboot-version>
+        <springboot-version>4.2.0</springboot-version>
         <spring-cloud.version>2025.1.2</spring-cloud.version>
         <common-logging.version>1.4.0</common-logging.version>
         <commonsio-version>2.22.0</commonsio-version>
