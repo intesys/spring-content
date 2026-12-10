@@ -1,14 +1,14 @@
 package org.springframework.content.renditions.config;
 
-import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
 import internal.org.springframework.content.renditions.loader.AlfrescoTransformCoreRenditionProviderLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.content.commons.renditions.RenditionProvider;
-import org.springframework.content.commons.renditions.RenditionService;
+import org.springframework.content.renditions.RefreshableRenditionService;
 import org.springframework.content.renditions.loader.ExternalRenditionProviderLoader;
 import org.springframework.content.renditions.loader.ExternalRenditionProviderLoaderExecutor;
 import org.springframework.content.renditions.renderers.PdfToJpegRenderer;
@@ -41,16 +41,18 @@ public class RenditionsConfiguration {
     @Bean
     @Order(2)
     public ExternalRenditionProviderLoaderExecutor externalRenditionProviderLoaderExecutor(
-        @Value("${spring.content.renditions.loaders.active}") Boolean renditionsLoaderActive, ExternalRenditionProviderLoader... loaders) {
+        @Value("${spring.content.renditions.loaders.active}") Boolean renditionsLoaderActive,
+        ObjectProvider<RefreshableRenditionService> renditionService, ExternalRenditionProviderLoader... loaders) {
 
         LOGGER.debug("Registering ExternalRenditionProviderLoaderExecutor...");
-        return new ExternalRenditionProviderLoaderExecutor(renditionsLoaderActive, loaders);
+        return new ExternalRenditionProviderLoaderExecutor(renditionsLoaderActive, renditionService, loaders);
     }
 
+    // created after the executor, so that the initial snapshot includes the providers loaded at startup
     @Bean
     @DependsOn("externalRenditionProviderLoaderExecutor")
-    public RenditionService renditionService(RenditionProvider... providers) {
+    public RefreshableRenditionService renditionService(ListableBeanFactory beanFactory, ObjectProvider<ExternalRenditionProviderLoader> loaders) {
 
-        return new RenditionServiceImpl(providers);
+        return new RefreshableRenditionService(beanFactory, loaders.orderedStream().toList());
     }
 }

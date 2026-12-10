@@ -1,0 +1,217 @@
+/*
+ * Copyright (c) 2026 Intesys S.r.l. and the Spring Content contributors
+ *
+ * This file is part of Spring Content.
+ *
+ * Spring Content is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Spring Content is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Spring Content.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.springframework.content.renditions;
+
+import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
+import org.springframework.content.commons.renditions.RenditionProvider;
+import org.springframework.content.commons.renditions.RenditionService;
+import org.springframework.content.renditions.loader.ExternalRenditionProviderLoader;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
+import org.springframework.util.Assert;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * <p>
+ * A {@link RenditionService} whose {@link RenditionProvider}s can change at runtime, for example
+ * when an {@link ExternalRenditionProviderLoader} registers or removes provider beans after the
+ * application has started.
+ * </p>
+ * <p>
+ * The service holds an immutable snapshot of the providers. Every call reads the snapshot once,
+ * so a call never sees a partial refresh. {@link #refresh()} resolves all {@code RenditionProvider}
+ * beans in the calling thread and publishes the new snapshot with a single volatile write: the
+ * threads that ask for a conversion never look up or create beans.
+ * </p>
+ * <p>
+ * The providers are matched in a deterministic order, which does not change across refreshes:
+ * </p>
+ * <ol>
+ * <li>providers that no loader claims (statically declared beans), by {@code @Order} /
+ * {@code Ordered} on the provider, then in registration order;</li>
+ * <li>providers registered by the loaders, by loader order, then by bean name (see
+ * {@link ExternalRenditionProviderLoader#ownsRenditionProvider(String)}).</li>
+ * </ol>
+ * <p>
+ * A provider that cannot be created during a refresh is logged and left out; the other providers
+ * remain usable. When the service is created, a statically declared provider that cannot be
+ * created makes the creation fail, as before.
+ * </p>
+ * <p>
+ * {@link #canConvert(String, String)} and {@link #convert(String, InputStream, String)} are two
+ * separate calls: a refresh can run in between. Callers that need both calls to see the same
+ * providers run them on {@link #current()}.
+ * </p>
+ *
+ * @author marcobelligoli
+ */
+public class RefreshableRenditionService implements RenditionService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(RefreshableRenditionService.class);
+
+    private final ListableBeanFactory beanFactory;
+    private final List<ExternalRenditionProviderLoader> loaders;
+    private volatile Snapshot snapshot;
+
+    /**
+     * Creates the service and resolves the initial set of providers.
+     *
+     * @param beanFactory the bean factory the {@code RenditionProvider} beans are looked up in
+     * @param loaders     the loaders that register provider beans, in loader order
+     */
+    public RefreshableRenditionService(ListableBeanFactory beanFactory, List<? extends ExternalRenditionProviderLoader> loaders) {
+
+        Assert.notNull(beanFactory, "beanFactory must not be null");
+        Assert.notNull(loaders, "loaders must not be null");
+        this.beanFactory = beanFactory;
+        this.loaders = List.copyOf(loaders);
+        this.snapshot = buildSnapshot(true);
+    }
+
+    /**
+     * Resolves the {@code RenditionProvider} beans again and replaces the providers in use.
+     * <p>
+     * Calls already running keep using the previous providers; calls started after the refresh
+     * use the new ones.
+     * </p>
+     */
+    public synchronized void refresh() {
+
+        this.snapshot = buildSnapshot(false);
+    }
+
+    /**
+     * Returns the providers in use, as a rendition service that never changes.
+     *
+     * @return the current snapshot of the providers
+     */
+    @Override
+    public RenditionService current() {
+
+        return snapshot.service();
+    }
+
+    /**
+     * Returns the bean names of the providers in use, in matching order.
+     *
+     * @return an immutable list of bean names
+     */
+    public List<String> getRenditionProviderNames() {
+
+        return snapshot.providerNames();
+    }
+
+    @Override
+    public boolean canConvert(String fromMimeType, String toMimeType) {
+
+        return snapshot.service().canConvert(fromMimeType, toMimeType);
+    }
+
+    @Override
+    public String[] conversions(String fromMimeType) {
+
+        return snapshot.service().conversions(fromMimeType);
+    }
+
+    @Override
+    public InputStream convert(String fromMimeType, InputStream fromInputSource, String toMimeType) {
+
+        return snapshot.service().convert(fromMimeType, fromInputSource, toMimeType);
+    }
+
+    private Snapshot buildSnapshot(boolean initial) {
+
+        List<String> staticNames = new ArrayList<>();
+        List<List<String>> namesByLoader = new ArrayList<>();
+        loaders.forEach(loader -> namesByLoader.add(new ArrayList<>()));
+
+        // getBeanNamesForType returns the names in registration order
+        for (String name : beanFactory.getBeanNamesForType(RenditionProvider.class)) {
+            int owner = ownerOf(name);
+            if (owner < 0) {
+                staticNames.add(name);
+            }
+            else {
+                namesByLoader.get(owner).add(name);
+            }
+        }
+
+        List<NamedProvider> resolved = new ArrayList<>();
+        List<NamedProvider> staticProviders = resolve(staticNames, initial);
+        // stable sort: providers without an order keep the registration order
+        staticProviders.sort(Comparator.comparing(NamedProvider::provider, AnnotationAwareOrderComparator.INSTANCE));
+        resolved.addAll(staticProviders);
+        for (List<String> names : namesByLoader) {
+            Collections.sort(names);
+            resolved.addAll(resolve(names, false));
+        }
+
+        List<String> resolvedNames = resolved.stream().map(NamedProvider::name).toList();
+        LOGGER.debug("Rendition providers in use: {}", resolvedNames);
+        RenditionProvider[] providers = resolved.stream().map(NamedProvider::provider).toArray(RenditionProvider[]::new);
+        return new Snapshot(new RenditionServiceImpl(providers), resolvedNames);
+    }
+
+    private List<NamedProvider> resolve(List<String> names, boolean failFast) {
+
+        List<NamedProvider> resolved = new ArrayList<>();
+        for (String name : names) {
+            try {
+                resolved.add(new NamedProvider(name, beanFactory.getBean(name, RenditionProvider.class)));
+            }
+            catch (NoSuchBeanDefinitionException ex) {
+                // removed by a loader after the names were read: it is no longer a provider
+                LOGGER.debug("Rendition provider {} was removed during the refresh, skipping it", name);
+            }
+            catch (RuntimeException ex) {
+                if (failFast) {
+                    throw ex;
+                }
+                LOGGER.error("Cannot create rendition provider {}, leaving it out", name, ex);
+            }
+        }
+        return resolved;
+    }
+
+    private int ownerOf(String beanName) {
+
+        for (int i = 0; i < loaders.size(); i++) {
+            if (loaders.get(i).ownsRenditionProvider(beanName)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private record Snapshot(RenditionService service, List<String> providerNames) {
+
+    }
+
+    private record NamedProvider(String name, RenditionProvider provider) {
+
+    }
+}

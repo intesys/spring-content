@@ -122,7 +122,9 @@ Transform Service simply adding the property `alfresco.transform.core.url` on yo
 This mechanism, allows the creation of `AlfrescoTransformCoreRenditionProviderLoader` bean that:
 
 1. Check if the service is up;
-2. If it's running, the `AlfrescoTransformCoreRenditionProviderLoader` register a bean of type RenditionProvider for each transformer found on the Alfresco Transform Service configuration.
+2. If it's running, the `AlfrescoTransformCoreRenditionProviderLoader` register a bean of type RenditionProvider for each source MIME type found on the Alfresco Transform Service configuration, with all the target MIME types offered for that source.
+
+On each run, the loader removes the beans of the sources that the service no longer offers, and replaces the beans whose target MIME types have changed.
 
 If you have more than one Alfresco Transform Core instance (for example a custom implementation), you can add it simply declaring a new bean of type `AlfrescoTransformCoreRenditionProviderLoader`:
 
@@ -152,7 +154,51 @@ The AlfrescoTransformCoreRenditionProviderLoader works with 4 parameters:
 3. the timeout seconds, that is the max seconds before the timeout in the service availability check (default 5, but it's simply overridable adding the property `spring.content.renditions.loaders.timeoutSeconds` to your application.properties);
 4. the DefaultListableBeanFactory for register `RenditionProvider` beans dynamically.
 
-You can also disable the automatic beans loading specifying the property `spring.content.renditions.loaders.active=false` in your application.yml (the default value is true);
+You can also disable the automatic beans loading at startup specifying the property `spring.content.renditions.loaders.active=false` in your application.yml (the default value is true).
+The property controls only the loading at startup: see <<renditions.loading-providers-at-runtime>> to load the providers later.
+
+[[renditions.loading-providers-at-runtime]]
+== Loading or Refreshing the External Providers at Runtime
+
+The `RenditionService` bean is a `RefreshableRenditionService`: it holds an immutable snapshot of the `RenditionProvider` beans and uses it for every
+`canConvert`, `conversions` and `convert` call. Providers registered or removed by a loader after the snapshot was taken are not used until the next refresh.
+
+To load (or reload) the external providers after startup, for example when `spring.content.renditions.loaders.active=false` or when the external
+service starts after the application, call `ExternalRenditionProviderLoaderExecutor.loadExternalRenditionProviders()`. It runs all the loaders, also when
+loading at startup is disabled, and then refreshes the rendition service:
+
+.Refreshing the external rendition providers
+====
+[source, java]
+----
+@Component
+public class RenditionProvidersRefresher {
+
+    private final ExternalRenditionProviderLoaderExecutor executor;
+
+    public RenditionProvidersRefresher(ExternalRenditionProviderLoaderExecutor executor) {
+        this.executor = executor;
+    }
+
+    @Scheduled(fixedDelayString = "PT10M")
+    public void refresh() {
+        executor.loadExternalRenditionProviders();
+    }
+}
+----
+====
+
+A refresh works as follows:
+
+* the providers are created in the thread that refreshes, never in the threads that ask for a conversion;
+* a provider that cannot be created is logged and left out, and the other providers remain usable (when the application starts, a statically declared
+provider that cannot be created still makes the startup fail);
+* the conversions already running keep the previous providers; the calls started after the refresh use the new ones;
+* the providers are matched in a stable order: first the statically declared providers, by `@Order` / `Ordered` and then in registration order, then the providers of each loader, by loader
+order (`@Order` / `Ordered`) and bean name.
+
+`canConvert` and `convert` are two separate calls, so a refresh can run in between. To run both on the same providers, call them on
+`RenditionService.current()`, which returns the snapshot in use.
 
 == ExternalRenditionProviderLoader Extension Point
 
@@ -160,6 +206,8 @@ If you need to dynamically load beans of type `RenditionProvider` like the Alfre
 
 1. the logic for register beans;
 2. the loader name;
+3. optionally, which `RenditionProvider` beans it registered (`ownsRenditionProvider`), so that its providers are matched in loader order and bean name.
+Providers that no loader claims are treated as statically declared: they are still used, but their position can change when a bean is removed and registered again.
 
 .Implementing the ExternalRenditionProviderLoader Extension Point
 ====
@@ -178,6 +226,12 @@ public class CustomExternalRenditionProviderLoader implements ExternalRenditionP
     public String getLoaderName() {
 
         return "CustomExternalRenditionProviderLoader";
+    }
+
+    @Override
+    public boolean ownsRenditionProvider(String beanName) {
+
+        return beanName.startsWith("CustomRenditionProvider_");
     }
 }
 ----

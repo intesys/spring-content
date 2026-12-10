@@ -7,6 +7,7 @@ import java.util.List;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.content.commons.fragments.ContentStoreAware;
 import org.springframework.content.commons.mappingcontext.ContentProperty;
@@ -34,15 +35,31 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 
     private List<RenditionProvider> providers = new ArrayList<>();
 
+    private ObjectProvider<RenditionProvider> providerLookup;
+
     public RenderableImpl() {
        this.mappingContext = new MappingContext("/", ".");
 	}
 
-	@Autowired(required=false)
     public void setRenditionProviders(RenditionProvider... providers) {
+        if (providers == null) {
+            return;
+        }
         for (RenditionProvider provider : providers) {
             this.providers.add(provider);
         }
+    }
+
+    /**
+     * Provider beans to fall back on when there is no {@link RenditionService} bean.
+     * <p>
+     * They are looked up lazily, the first time the fallback service is needed, instead of being
+     * injected: an injected bean is registered as a dependency, so removing a provider bean
+     * definition at runtime would destroy this fragment and, with it, the store that uses it.
+     */
+    @Autowired(required = false)
+    public void setRenditionProviderLookup(ObjectProvider<RenditionProvider> providerLookup) {
+        this.providerLookup = providerLookup;
     }
 
 	@Override
@@ -65,7 +82,11 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 
     public RenditionService getRenditionService() {
 	    if (this.renditionService == null) {
-	        this.renditionService = new RenditionServiceImpl(providers.toArray(new RenditionProvider[0]));
+	        List<RenditionProvider> allProviders = new ArrayList<>(providers);
+	        if (providerLookup != null) {
+	            providerLookup.orderedStream().forEach(allProviders::add);
+	        }
+	        this.renditionService = new RenditionServiceImpl(allProviders.toArray(new RenditionProvider[0]));
 	    }
 	    return this.renditionService;
 	}
@@ -83,7 +104,9 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 			return null;
 		}
 
-		if (this.getRenditionService().canConvert(fromMimeType, mimeType)) {
+		// one snapshot for both calls, so a provider refresh cannot run in between
+		RenditionService renditionService = this.getRenditionService().current();
+		if (renditionService.canConvert(fromMimeType, mimeType)) {
 			InputStream content = null;
 			try {
                 if (store != null) {
@@ -92,7 +115,7 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
                     content = contentStore.getContent(entity);
                 }
 				if (content != null) {
-					return this.getRenditionService().convert(fromMimeType, content, mimeType);
+					return renditionService.convert(fromMimeType, content, mimeType);
 				}
 			}
 			catch (Exception e) {
@@ -118,7 +141,9 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
             return null;
         }
 
-        if (this.getRenditionService().canConvert(fromMimeType.toString(), mimeType)) {
+        // one snapshot for both calls, so a provider refresh cannot run in between
+        RenditionService renditionService = this.getRenditionService().current();
+        if (renditionService.canConvert(fromMimeType.toString(), mimeType)) {
             try {
                 Resource r = null;
                 if (store != null) {
@@ -129,7 +154,7 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
                 if (r != null) {
                     try (InputStream content = r.getInputStream()) {
                         if (content != null) {
-                            return this.getRenditionService().convert(fromMimeType.toString(), content, mimeType);
+                            return renditionService.convert(fromMimeType.toString(), content, mimeType);
                         }
                     }
                 }
