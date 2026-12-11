@@ -440,7 +440,7 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <h1>Spring Content Renditions - Reference Documentation</h1>
 <div class="details">
 <span id="author" class="author">Paul Warren, Intesys</span><br>
-<span id="revnumber">version 3.2.0-SNAPSHOT,</span>
+<span id="revnumber">version 4.1.0-SNAPSHOT,</span>
 <span id="revdate">2026-12-11</span>
 </div>
 </div>
@@ -491,7 +491,8 @@ Copies of this document may be made for your own use and for distribution to oth
 <li><a href="#_renderers">2.5. Renderers</a></li>
 <li><a href="#_renditionprovider_extension_point">2.6. RenditionProvider Extension Point</a></li>
 <li><a href="#_renditionprovider_extension_point_for_alfresco_ecm">2.7. RenditionProvider Extension Point for Alfresco ECM</a></li>
-<li><a href="#_externalrenditionproviderloader_extension_point">2.8. ExternalRenditionProviderLoader Extension Point</a></li>
+<li><a href="#renditions.loading-providers-at-runtime">2.8. Loading or Refreshing the External Providers at Runtime</a></li>
+<li><a href="#_externalrenditionproviderloader_extension_point">2.9. ExternalRenditionProviderLoader Extension Point</a></li>
 </ul>
 </li>
 </ul>
@@ -1653,9 +1654,12 @@ Transform Service simply adding the property <code>alfresco.transform.core.url</
 <p>Check if the service is up;</p>
 </li>
 <li>
-<p>If it&#8217;s running, the <code>AlfrescoTransformCoreRenditionProviderLoader</code> register a bean of type RenditionProvider for each transformer found on the Alfresco Transform Service configuration.</p>
+<p>If it&#8217;s running, the <code>AlfrescoTransformCoreRenditionProviderLoader</code> register a bean of type RenditionProvider for each source MIME type found on the Alfresco Transform Service configuration, with all the target MIME types offered for that source.</p>
 </li>
 </ol>
+</div>
+<div class="paragraph">
+<p>On each run, the loader removes the beans of the sources that the service no longer offers, and replaces the beans whose target MIME types have changed.</p>
 </div>
 <div class="paragraph">
 <p>If you have more than one Alfresco Transform Core instance (for example a custom implementation), you can add it simply declaring a new bean of type <code>AlfrescoTransformCoreRenditionProviderLoader</code>:</p>
@@ -1701,11 +1705,95 @@ public class MyAppBeansConfig {
 </ol>
 </div>
 <div class="paragraph">
-<p>You can also disable the automatic beans loading specifying the property <code>spring.content.renditions.loaders.active=false</code> in your application.yml (the default value is true);</p>
+<p>You can also disable the automatic beans loading at startup specifying the property <code>spring.content.renditions.loaders.active=false</code> in your application.yml (the default value is true).
+The property controls only the loading at startup: see <a href="#renditions.loading-providers-at-runtime">Loading or Refreshing the External Providers at Runtime</a> to load the providers later.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_externalrenditionproviderloader_extension_point">2.8. ExternalRenditionProviderLoader Extension Point</h3>
+<h3 id="renditions.loading-providers-at-runtime">2.8. Loading or Refreshing the External Providers at Runtime</h3>
+<div class="paragraph">
+<p>The <code>RenditionService</code> bean is a <code>RefreshableRenditionService</code>: it holds an immutable snapshot of the <code>RenditionProvider</code> beans and uses it for every
+<code>canConvert</code>, <code>conversions</code> and <code>convert</code> call. Providers registered or removed by a loader after the snapshot was taken are not used until the next refresh.</p>
+</div>
+<div class="paragraph">
+<p>To load (or reload) the external providers after startup, for example when <code>spring.content.renditions.loaders.active=false</code> or when the external
+service starts after the application, call <code>ExternalRenditionProviderLoaderExecutor.loadExternalRenditionProviders()</code>. It runs all the loaders, also when
+loading at startup is disabled, and then refreshes the rendition service:</p>
+</div>
+<div class="exampleblock">
+<div class="title">Example 20. Refreshing the external rendition providers</div>
+<div class="content">
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-java" data-lang="java">@Configuration
+@EnableScheduling
+public class SchedulingConfig {
+}
+
+@Component
+public class RenditionProvidersRefresher {
+
+    private final ExternalRenditionProviderLoaderExecutor executor;
+
+    public RenditionProvidersRefresher(ExternalRenditionProviderLoaderExecutor executor) {
+        this.executor = executor;
+    }
+
+    @Scheduled(fixedDelayString = "PT10M")
+    public void refresh() {
+        executor.loadExternalRenditionProviders();
+    }
+}</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="paragraph">
+<p>A refresh works as follows:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>the providers are created in the thread that refreshes, never in the threads that ask for a conversion;</p>
+</li>
+<li>
+<p>a provider that cannot be created is logged and left out, and the other providers remain usable (when the application starts, a statically declared
+provider that cannot be created still makes the startup fail);</p>
+</li>
+<li>
+<p>the conversions already running keep the previous providers; the calls started after the refresh use the new ones;</p>
+</li>
+<li>
+<p>the providers are matched in a stable order: first the statically declared providers, by <code>@Order</code> / <code>Ordered</code> (on the provider class or on its <code>@Bean</code>
+method) and then in registration order, then the providers of each loader, by loader order (<code>@Order</code> / <code>Ordered</code>) and bean name;</p>
+</li>
+<li>
+<p>the providers are the <code>RenditionProvider</code> beans that could be injected by type, as before: the beans of the parent contexts are included, the
+definitions that are not autowire candidates are left out.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>canConvert</code> and <code>convert</code> are two separate calls, so a refresh can run in between. To run both on the same providers, call them on
+<code>RenditionService.current()</code>, which returns the snapshot in use.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<div class="title">Important</div>
+</td>
+<td class="content">
+Do not inject the <code>RenditionProvider</code> beans (for example as <code>List&lt;RenditionProvider&gt;</code>) into your own beans: use the <code>RenditionService</code> bean instead.
+An injected provider is registered as a dependency of the bean that receives it, so when a loader removes or replaces that provider, Spring destroys the
+bean that received it, and the beans that depend on it.
+</td>
+</tr>
+</table>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_externalrenditionproviderloader_extension_point">2.9. ExternalRenditionProviderLoader Extension Point</h3>
 <div class="paragraph">
 <p>If you need to dynamically load beans of type <code>RenditionProvider</code> like the Alfresco Transform Core service, you can implement the <code>ExternalRenditionProviderLoader</code> interface, defining:</p>
 </div>
@@ -1717,10 +1805,15 @@ public class MyAppBeansConfig {
 <li>
 <p>the loader name;</p>
 </li>
+<li>
+<p>optionally, which <code>RenditionProvider</code> beans it registered (<code>ownsRenditionProvider</code>), so that its providers are matched in loader order and bean name.
+Providers that no loader claims are treated as statically declared: they are still used, but they are ordered with the statically declared providers, by
+registration order, so a provider that the loader removes and registers again moves after the others.</p>
+</li>
 </ol>
 </div>
 <div class="exampleblock">
-<div class="title">Example 20. Implementing the ExternalRenditionProviderLoader Extension Point</div>
+<div class="title">Example 21. Implementing the ExternalRenditionProviderLoader Extension Point</div>
 <div class="content">
 <div class="listingblock">
 <div class="content">
@@ -1738,6 +1831,12 @@ public class CustomExternalRenditionProviderLoader implements ExternalRenditionP
 
         return "CustomExternalRenditionProviderLoader";
     }
+
+    @Override
+    public boolean ownsRenditionProvider(String beanName) {
+
+        return beanName.startsWith("CustomRenditionProvider_");
+    }
 }</code></pre>
 </div>
 </div>
@@ -1749,8 +1848,8 @@ public class CustomExternalRenditionProviderLoader implements ExternalRenditionP
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 3.2.0-SNAPSHOT<br>
-Last updated 2026-12-11 09:40:25 UTC
+Version 4.1.0-SNAPSHOT<br>
+Last updated 2026-12-11 09:40:43 UTC
 </div>
 </div>
 </body>
