@@ -41,4 +41,22 @@ public interface ExternalRenditionProviderLoader {
      * @return a string representing the name of the loader
      */
     String getLoaderName();
+
+    /**
+     * Tells whether a {@code RenditionProvider} bean was registered by this loader.
+     * <p>
+     * The refreshable rendition service uses it to order the providers: statically declared
+     * providers come first, by {@code @Order} and registration order, then the providers of each loader, by loader
+     * order and bean name. Providers that no loader claims are treated as statically declared, so
+     * loaders that do not override this method keep working, but the position of their providers
+     * can change when a definition is removed and registered again.
+     * </p>
+     *
+     * @param beanName the name of a {@code RenditionProvider} bean
+     * @return {@code true} if the bean was registered by this loader; {@code false} by default
+     */
+    default boolean ownsRenditionProvider(String beanName) {
+
+        return false;
+    }
 }

@@ -23,23 +23,37 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.content.commons.renditions.RenditionProvider;
+import org.springframework.content.renditions.RefreshableRenditionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Unit tests for {@link AlfrescoTransformCoreRenditionProviderLoader}.
+ *
+ * @author marcobelligoli
+ */
 @ExtendWith(MockitoExtension.class)
 class AlfrescoTransformCoreRenditionProviderLoaderTest {
 
@@ -47,6 +61,12 @@ class AlfrescoTransformCoreRenditionProviderLoaderTest {
     private static final String TEST_URL = "http://test-alfresco.com";
     private static final String LOADER_NAME = "TestLoader";
     private static final int TIMEOUT_SECONDS = 1;
+    private static final String BEAN_PREFIX = LOADER_NAME + "RenditionProviderImpl_";
+    private static final String HTML = "text/html";
+    private static final String TEXT = "text/plain";
+    private static final String PDF = "application/pdf";
+    private static final String PNG = "image/png";
+    private static final String JPEG = "image/jpeg";
 
     @Mock
     private RestTemplate restTemplate;
@@ -87,6 +107,117 @@ class AlfrescoTransformCoreRenditionProviderLoaderTest {
     void getLoaderNameReturnsCorrectName() {
 
         assertEquals(LOADER_NAME, loader.getLoaderName());
+    }
+
+    @Test
+    void ownsOnlyTheProvidersItRegisters() {
+
+        assertTrue(loader.ownsRenditionProvider(BEAN_PREFIX + "text/html"));
+        assertFalse(loader.ownsRenditionProvider("OtherLoaderRenditionProviderImpl_text/html"));
+        assertFalse(loader.ownsRenditionProvider("pdfToJpegRenderer"));
+    }
+
+    @Test
+    void keepsTheDefinitionWhenTheTargetsDoNotChange() {
+
+        stubTransformCore(transformer(HTML, PDF), transformer(HTML, PNG));
+        loader.loadBeans();
+        BeanDefinition first = registry.getBeanDefinition(BEAN_PREFIX + HTML);
+
+        loader.loadBeans();
+
+        assertSame(first, registry.getBeanDefinition(BEAN_PREFIX + HTML));
+        assertArrayEquals(new String[] {PDF, PNG}, sortedProduces(registry.getBean(BEAN_PREFIX + HTML, RenditionProvider.class)));
+    }
+
+    @Test
+    void replacesTheDefinitionWhenTheTargetsChange() {
+
+        stubTransformCore(transformer(HTML, PDF));
+        loader.loadBeans();
+        BeanDefinition first = registry.getBeanDefinition(BEAN_PREFIX + HTML);
+
+        stubTransformCore(transformer(HTML, PNG), transformer(HTML, JPEG));
+        loader.loadBeans();
+
+        assertNotSame(first, registry.getBeanDefinition(BEAN_PREFIX + HTML));
+        assertArrayEquals(new String[] {JPEG, PNG}, sortedProduces(registry.getBean(BEAN_PREFIX + HTML, RenditionProvider.class)));
+    }
+
+    @Test
+    void refreshedServiceFollowsTheTargetsOfTheTransformer() {
+
+        stubTransformCore(transformer(HTML, PDF));
+        loader.loadBeans();
+        RefreshableRenditionService service = new RefreshableRenditionService(registry, List.of(loader));
+        assertTrue(service.canConvert(HTML, PDF));
+        assertFalse(service.canConvert(HTML, PNG));
+
+        // the transformer adds PNG and drops PDF for an already registered source
+        stubTransformCore(transformer(HTML, PNG));
+        loader.loadBeans();
+        service.refresh();
+
+        assertTrue(service.canConvert(HTML, PNG));
+        assertFalse(service.canConvert(HTML, PDF));
+        assertArrayEquals(new String[] {PNG}, service.conversions(HTML));
+    }
+
+    @Test
+    void refreshedServiceDropsTheSourcesNoLongerOffered() {
+
+        stubTransformCore(transformer(HTML, PDF), transformer(TEXT, PDF));
+        loader.loadBeans();
+        RefreshableRenditionService service = new RefreshableRenditionService(registry, List.of(loader));
+        assertTrue(service.canConvert(TEXT, PDF));
+
+        stubTransformCore(transformer(HTML, PDF));
+        loader.loadBeans();
+        service.refresh();
+
+        assertFalse(service.canConvert(TEXT, PDF));
+        assertTrue(service.canConvert(HTML, PDF));
+        assertEquals(List.of(BEAN_PREFIX + HTML), service.getRenditionProviderNames());
+    }
+
+    @Test
+    void removesTheProvidersWhenTheConfigurationHasNoTransformers() {
+
+        stubTransformCore(transformer(HTML, PDF));
+        loader.loadBeans();
+        assertTrue(registry.containsBeanDefinition(BEAN_PREFIX + HTML));
+
+        // a configuration without the transformers list offers nothing
+        when(restTemplate.getForObject(anyString(), eq(AlfrescoTransformCoreConfig.class))).thenReturn(new AlfrescoTransformCoreConfig());
+        loader.loadBeans();
+
+        assertFalse(registry.containsBeanDefinition(BEAN_PREFIX + HTML));
+    }
+
+    private void stubTransformCore(AlfrescoTransformCoreConfig.Transformer... transformers) {
+
+        AlfrescoTransformCoreConfig config = new AlfrescoTransformCoreConfig();
+        config.setTransformers(List.of(transformers));
+        when(restTemplate.getForEntity(anyString(), eq(String.class))).thenReturn(new ResponseEntity<>("OK", HttpStatus.OK));
+        when(restTemplate.getForObject(anyString(), eq(AlfrescoTransformCoreConfig.class))).thenReturn(config);
+    }
+
+    private static AlfrescoTransformCoreConfig.Transformer transformer(String source, String target) {
+
+        var sourceAndTarget = new AlfrescoTransformCoreConfig.SupportedSourceAndTargetList();
+        sourceAndTarget.setSourceMediaType(source);
+        sourceAndTarget.setTargetMediaType(target);
+        var transformer = new AlfrescoTransformCoreConfig.Transformer();
+        transformer.setTransformerName(source + "->" + target);
+        transformer.setSupportedSourceAndTargetList(List.of(sourceAndTarget));
+        return transformer;
+    }
+
+    private static String[] sortedProduces(RenditionProvider provider) {
+
+        String[] produces = provider.produces();
+        Arrays.sort(produces);
+        return produces;
     }
 
     private List<AlfrescoTransformCoreConfig.Transformer> getTransformers() {

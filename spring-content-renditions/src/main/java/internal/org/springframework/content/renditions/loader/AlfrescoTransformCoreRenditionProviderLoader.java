@@ -20,6 +20,7 @@ package internal.org.springframework.content.renditions.loader;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.config.ConstructorArgumentValues;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.GenericBeanDefinition;
 import org.springframework.content.renditions.loader.ExternalRenditionProviderLoader;
@@ -31,12 +32,23 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
-import java.util.HashMap;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
+/**
+ * {@link ExternalRenditionProviderLoader} for the Alfresco Transform Core service: it reads the
+ * transformer configuration and registers one {@link AlfrescoTransformCoreRenditionProvider} bean
+ * per source MIME type, with all the targets the service offers for that source. On each run it
+ * removes the beans of sources that are no longer offered and replaces the beans whose targets
+ * have changed.
+ *
+ * @author marcobelligoli
+ */
 public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRenditionProviderLoader {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AlfrescoTransformCoreRenditionProviderLoader.class);
@@ -74,9 +86,10 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
         AlfrescoTransformCoreConfig alfrescoTransformCoreConfig = getAlfrescoTransformCoreConfig();
 
         // 3) Creating an instance of RenditionProvider for each transformer found, group by source with all targets
-        var transformers = alfrescoTransformCoreConfig != null ? alfrescoTransformCoreConfig.getTransformers() : null;
-        if (transformers != null) {
-            var sourceAndTargetMap = buildSourceAndTargetMap(transformers);
+        // a configuration without transformers offers nothing: the providers registered before are removed
+        if (alfrescoTransformCoreConfig != null) {
+            var transformers = alfrescoTransformCoreConfig.getTransformers();
+            var sourceAndTargetMap = buildSourceAndTargetMap(transformers != null ? transformers : List.of());
             registerRenditionProviderBeans(sourceAndTargetMap);
         }
         LOGGER.info("Loader for {} successfully loaded beans", name);
@@ -86,6 +99,12 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
     public String getLoaderName() {
 
         return name;
+    }
+
+    @Override
+    public boolean ownsRenditionProvider(String beanName) {
+
+        return beanName.startsWith(renditionProviderPrefix);
     }
 
     private AlfrescoTransformCoreConfig getAlfrescoTransformCoreConfig() {
@@ -123,7 +142,7 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
 
     private Map<String, Set<String>> buildSourceAndTargetMap(List<AlfrescoTransformCoreConfig.Transformer> transformers) {
 
-        Map<String, Set<String>> sourceAndTargetMap = new HashMap<>();
+        Map<String, Set<String>> sourceAndTargetMap = new TreeMap<>();
 
         for (var transformer : transformers) {
             var supportedSourceAndTargetList = transformer.getSupportedSourceAndTargetList();
@@ -140,7 +159,7 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
                     var targetMimeType = MimeTypeUtils.parseMimeType(target);
 
                     String beanName = renditionProviderPrefix + sourceMimeType;
-                    sourceAndTargetMap.computeIfAbsent(beanName, k -> new HashSet<>()).add(targetMimeType.toString());
+                    sourceAndTargetMap.computeIfAbsent(beanName, k -> new TreeSet<>()).add(targetMimeType.toString());
                 }
                 catch (InvalidMimeTypeException invalidMimeTypeException) {
                     LOGGER.debug("Skipping transformer {} because source or target mime type is not valid: {}", transformer.getTransformerName(),
@@ -164,21 +183,40 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
         }
 
         for (var entry : sourceAndTargetMap.entrySet()) {
+            String beanName = entry.getKey();
+            Set<String> targets = entry.getValue();
+
+            if (registry.containsBeanDefinition(beanName)) {
+                if (targets.equals(registeredTargets(beanName))) {
+                    LOGGER.debug("Bean with name {} already registered, skipping...", beanName);
+                    continue;
+                }
+                // Replacing the definition destroys the current instance: the rendition service
+                // keeps using it until its next refresh, which picks up the new definition.
+                LOGGER.debug("Targets of bean {} changed, replacing it...", beanName);
+                registry.removeBeanDefinition(beanName);
+            }
+
             GenericBeanDefinition beanDefinition = new GenericBeanDefinition();
             beanDefinition.setBeanClass(AlfrescoTransformCoreRenditionProvider.class);
             beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(0, transformerUrl);
-            beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(1, entry.getKey().replace(renditionProviderPrefix, ""));
-            beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(2, entry.getValue());
+            beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(1, beanName.replace(renditionProviderPrefix, ""));
+            beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(2, List.copyOf(targets));
             beanDefinition.getConstructorArgumentValues().addIndexedArgumentValue(3, restTemplate);
 
-            String beanName = entry.getKey();
-            if (!registry.containsBeanDefinition(beanName)) {
-                LOGGER.debug("Registering bean {} of type AlfrescoTransformCoreRenditionProvider...", beanName);
-                registry.registerBeanDefinition(beanName, beanDefinition);
-            }
-            else {
-                LOGGER.debug("Bean with name {} already registered, skipping...", beanName);
-            }
+            LOGGER.debug("Registering bean {} of type AlfrescoTransformCoreRenditionProvider...", beanName);
+            registry.registerBeanDefinition(beanName, beanDefinition);
         }
+    }
+
+    private Set<String> registeredTargets(String beanName) {
+
+        ConstructorArgumentValues.ValueHolder targets = registry.getBeanDefinition(beanName).getConstructorArgumentValues().getIndexedArgumentValue(2, null);
+        if (targets != null && targets.getValue() instanceof Collection<?> values) {
+            Set<String> result = new HashSet<>();
+            values.forEach(value -> result.add(String.valueOf(value)));
+            return result;
+        }
+        return Set.of();
     }
 }

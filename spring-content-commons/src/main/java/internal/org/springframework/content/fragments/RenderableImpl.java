@@ -7,6 +7,8 @@ import java.util.List;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.content.commons.fragments.ContentStoreAware;
 import org.springframework.content.commons.mappingcontext.ContentProperty;
@@ -21,7 +23,15 @@ import org.springframework.core.io.Resource;
 
 import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
 
-public class RenderableImpl implements Renderable, ContentStoreAware {
+/**
+ * Store fragment that implements {@link Renderable} on top of a {@link RenditionService}.
+ * <p>
+ * It uses the {@code RenditionService} bean when there is one; otherwise it builds its own
+ * service from the {@link RenditionProvider} beans.
+ *
+ * @author marcobelligoli
+ */
+public class RenderableImpl implements Renderable, ContentStoreAware, InitializingBean {
 
     private static final Log LOGGER = LogFactory.getLog(RenderableImpl.class);
 
@@ -34,15 +44,32 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 
     private List<RenditionProvider> providers = new ArrayList<>();
 
+    private ObjectProvider<RenditionProvider> providerLookup;
+
     public RenderableImpl() {
        this.mappingContext = new MappingContext("/", ".");
 	}
 
-	@Autowired(required=false)
     public void setRenditionProviders(RenditionProvider... providers) {
+        if (providers == null) {
+            return;
+        }
         for (RenditionProvider provider : providers) {
             this.providers.add(provider);
         }
+    }
+
+    /**
+     * Provider beans to fall back on when there is no {@link RenditionService} bean.
+     * <p>
+     * They are looked up once the fragment is configured (see {@link #afterPropertiesSet()})
+     * instead of being injected: an injected bean is registered as a dependency, so removing a
+     * provider bean definition at runtime would destroy this fragment and, with it, the store
+     * that uses it.
+     */
+    @Autowired(required = false)
+    public void setRenditionProviderLookup(ObjectProvider<RenditionProvider> providerLookup) {
+        this.providerLookup = providerLookup;
     }
 
 	@Override
@@ -65,7 +92,11 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 
     public RenditionService getRenditionService() {
 	    if (this.renditionService == null) {
-	        this.renditionService = new RenditionServiceImpl(providers.toArray(new RenditionProvider[0]));
+	        List<RenditionProvider> allProviders = new ArrayList<>(providers);
+	        if (providerLookup != null) {
+	            providerLookup.orderedStream().forEach(allProviders::add);
+	        }
+	        this.renditionService = new RenditionServiceImpl(allProviders.toArray(new RenditionProvider[0]));
 	    }
 	    return this.renditionService;
 	}
@@ -73,6 +104,24 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 	@Autowired(required = false)
 	public void setRenditionService(RenditionService renditionService) {
 	    this.renditionService = renditionService;
+	}
+
+	/**
+	 * Without a {@link RenditionService} bean, builds the fallback service now, so that a provider
+	 * that cannot be created makes the startup fail, as when the providers were injected, instead
+	 * of every later rendition.
+	 */
+	@Override
+	public void afterPropertiesSet() {
+	    getRenditionService();
+	}
+
+	// one snapshot for canConvert and convert, so a provider refresh cannot run in between
+	private RenditionService currentRenditionService() {
+	    RenditionService service = this.getRenditionService();
+	    RenditionService current = service.current();
+	    // a RenditionService mock does not run the default method and returns null
+	    return current != null ? current : service;
 	}
 
 	@Override
@@ -83,7 +132,8 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
 			return null;
 		}
 
-		if (this.getRenditionService().canConvert(fromMimeType, mimeType)) {
+		RenditionService renditionService = this.currentRenditionService();
+		if (renditionService.canConvert(fromMimeType, mimeType)) {
 			InputStream content = null;
 			try {
                 if (store != null) {
@@ -92,7 +142,7 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
                     content = contentStore.getContent(entity);
                 }
 				if (content != null) {
-					return this.getRenditionService().convert(fromMimeType, content, mimeType);
+					return renditionService.convert(fromMimeType, content, mimeType);
 				}
 			}
 			catch (Exception e) {
@@ -118,7 +168,8 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
             return null;
         }
 
-        if (this.getRenditionService().canConvert(fromMimeType.toString(), mimeType)) {
+        RenditionService renditionService = this.currentRenditionService();
+        if (renditionService.canConvert(fromMimeType.toString(), mimeType)) {
             try {
                 Resource r = null;
                 if (store != null) {
@@ -129,7 +180,7 @@ public class RenderableImpl implements Renderable, ContentStoreAware {
                 if (r != null) {
                     try (InputStream content = r.getInputStream()) {
                         if (content != null) {
-                            return this.getRenditionService().convert(fromMimeType.toString(), content, mimeType);
+                            return renditionService.convert(fromMimeType.toString(), content, mimeType);
                         }
                     }
                 }

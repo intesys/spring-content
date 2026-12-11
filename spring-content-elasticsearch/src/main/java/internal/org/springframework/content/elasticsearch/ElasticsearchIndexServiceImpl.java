@@ -83,8 +83,14 @@ public class ElasticsearchIndexServiceImpl<T> implements IndexService<T> {
             Object mimeType = BeanUtils.getFieldWithAnnotation(entity, MimeType.class);
             if (mimeType != null) {
                 String strMimeType = mimeType.toString();
-                if (renditionService.canConvert(strMimeType, "text/plain")) {
-                    stream = renditionService.convert(strMimeType, stream, "text/plain");
+                // one snapshot for both calls, so a provider refresh cannot run in between
+                RenditionService currentRenditionService = renditionService.current();
+                // a RenditionService mock does not run the default method and returns null
+                if (currentRenditionService == null) {
+                    currentRenditionService = renditionService;
+                }
+                if (currentRenditionService.canConvert(strMimeType, "text/plain")) {
+                    stream = currentRenditionService.convert(strMimeType, stream, "text/plain");
                 }
             }
         }
