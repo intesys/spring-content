@@ -99,7 +99,7 @@
         <dependency>
             <groupId>com.google.cloud</groupId>
             <artifactId>spring-cloud-gcp-core</artifactId>
-            <version>7.5.2</version>
+            <version>7.5.3</version>
             <scope>test</scope>
         </dependency>
         <dependency>
