@@ -21,19 +21,31 @@ package org.springframework.content.renditions;
 import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.beans.factory.config.DependencyDescriptor;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.content.commons.renditions.RenditionProvider;
 import org.springframework.content.commons.renditions.RenditionService;
 import org.springframework.content.renditions.loader.ExternalRenditionProviderLoader;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.OrderComparator;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * <p>
@@ -52,10 +64,16 @@ import java.util.List;
  * </p>
  * <ol>
  * <li>providers that no loader claims (statically declared beans), by {@code @Order} /
- * {@code Ordered} on the provider, then in registration order;</li>
+ * {@code Ordered}, on the provider class or on its {@code @Bean} method, then in registration
+ * order;</li>
  * <li>providers registered by the loaders, by loader order, then by bean name (see
  * {@link ExternalRenditionProviderLoader#ownsRenditionProvider(String)}).</li>
  * </ol>
+ * <p>
+ * The providers are the {@code RenditionProvider} beans that could be injected into a
+ * {@code RenditionProvider...} parameter: the beans of the parent bean factories are included,
+ * and the definitions that are not autowire candidates are left out.
+ * </p>
  * <p>
  * A provider that cannot be created during a refresh is logged and left out; the other providers
  * remain usable. When the service is created, a statically declared provider that cannot be
@@ -72,6 +90,13 @@ import java.util.List;
 public class RefreshableRenditionService implements RenditionService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RefreshableRenditionService.class);
+
+    /**
+     * The varargs parameter the providers were injected into before this service existed: the
+     * candidate beans are filtered as for that injection point.
+     */
+    private static final DependencyDescriptor PROVIDERS_INJECTION_POINT = new DependencyDescriptor(
+        new MethodParameter(ClassUtils.getConstructorIfAvailable(RenditionServiceImpl.class, RenditionProvider[].class), 0), false);
 
     private final ListableBeanFactory beanFactory;
     private final List<ExternalRenditionProviderLoader> loaders;
@@ -149,8 +174,11 @@ public class RefreshableRenditionService implements RenditionService {
         List<List<String>> namesByLoader = new ArrayList<>();
         loaders.forEach(loader -> namesByLoader.add(new ArrayList<>()));
 
-        // getBeanNamesForType returns the names in registration order
-        for (String name : beanFactory.getBeanNamesForType(RenditionProvider.class)) {
+        // the names come in registration order, the ones of this bean factory before the ones of its parents
+        for (String name : BeanFactoryUtils.beanNamesForTypeIncludingAncestors(beanFactory, RenditionProvider.class)) {
+            if (!isAutowireCandidate(name)) {
+                continue;
+            }
             int owner = ownerOf(name);
             if (owner < 0) {
                 staticNames.add(name);
@@ -163,7 +191,7 @@ public class RefreshableRenditionService implements RenditionService {
         List<NamedProvider> resolved = new ArrayList<>();
         List<NamedProvider> staticProviders = resolve(staticNames, initial);
         // stable sort: providers without an order keep the registration order
-        staticProviders.sort(Comparator.comparing(NamedProvider::provider, AnnotationAwareOrderComparator.INSTANCE));
+        staticProviders.sort(orderComparator(staticProviders));
         resolved.addAll(staticProviders);
         for (List<String> names : namesByLoader) {
             Collections.sort(names);
@@ -195,6 +223,62 @@ public class RefreshableRenditionService implements RenditionService {
             }
         }
         return resolved;
+    }
+
+    private boolean isAutowireCandidate(String name) {
+
+        if (!(beanFactory instanceof ConfigurableListableBeanFactory factory)) {
+            return true;
+        }
+        try {
+            return factory.isAutowireCandidate(name, PROVIDERS_INJECTION_POINT);
+        }
+        catch (NoSuchBeanDefinitionException ex) {
+            // removed by a loader after the names were read: resolve() leaves it out
+            return true;
+        }
+    }
+
+    /**
+     * Orders the providers as Spring orders the beans injected into a {@code RenditionProvider...}
+     * parameter: {@code @Order} on the {@code @Bean} method or on the bean class wins over the
+     * order of the instance.
+     */
+    private Comparator<NamedProvider> orderComparator(List<NamedProvider> providers) {
+
+        OrderComparator comparator = beanFactory instanceof DefaultListableBeanFactory factory
+                                     && factory.getDependencyComparator() instanceof OrderComparator dependencyComparator
+                                     ? dependencyComparator : AnnotationAwareOrderComparator.INSTANCE;
+        Map<Object, String> names = new IdentityHashMap<>();
+        providers.forEach(provider -> names.put(provider.provider(), provider.name()));
+        return Comparator.comparing(NamedProvider::provider, comparator.withSourceProvider(provider -> orderSource(names.get(provider), provider)));
+    }
+
+    private Object orderSource(String name, Object provider) {
+
+        if (name == null || !(beanFactory instanceof ConfigurableListableBeanFactory factory)) {
+            return null;
+        }
+        try {
+            BeanDefinition definition = factory.getMergedBeanDefinition(name);
+            if (!(definition instanceof RootBeanDefinition rootDefinition)) {
+                return null;
+            }
+            List<Object> sources = new ArrayList<>(2);
+            Method factoryMethod = rootDefinition.getResolvedFactoryMethod();
+            if (factoryMethod != null) {
+                sources.add(factoryMethod);
+            }
+            Class<?> targetType = rootDefinition.getTargetType();
+            if (targetType != null && targetType != provider.getClass()) {
+                sources.add(targetType);
+            }
+            return sources.toArray();
+        }
+        catch (NoSuchBeanDefinitionException ex) {
+            // a singleton registered without a definition: only the instance has an order
+            return null;
+        }
     }
 
     private int ownerOf(String beanName) {

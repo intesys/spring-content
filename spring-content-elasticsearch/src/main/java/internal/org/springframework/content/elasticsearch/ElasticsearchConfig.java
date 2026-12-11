@@ -16,6 +16,11 @@ import org.springframework.context.annotation.Configuration;
 
 import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
 
+/**
+ * Configuration of the Elasticsearch full-text index service.
+ *
+ * @author marcobelligoli
+ */
 @Configuration
 public class ElasticsearchConfig {
 

@@ -86,9 +86,10 @@ public class AlfrescoTransformCoreRenditionProviderLoader implements ExternalRen
         AlfrescoTransformCoreConfig alfrescoTransformCoreConfig = getAlfrescoTransformCoreConfig();
 
         // 3) Creating an instance of RenditionProvider for each transformer found, group by source with all targets
-        var transformers = alfrescoTransformCoreConfig != null ? alfrescoTransformCoreConfig.getTransformers() : null;
-        if (transformers != null) {
-            var sourceAndTargetMap = buildSourceAndTargetMap(transformers);
+        // a configuration without transformers offers nothing: the providers registered before are removed
+        if (alfrescoTransformCoreConfig != null) {
+            var transformers = alfrescoTransformCoreConfig.getTransformers();
+            var sourceAndTargetMap = buildSourceAndTargetMap(transformers != null ? transformers : List.of());
             registerRenditionProviderBeans(sourceAndTargetMap);
         }
         LOGGER.info("Loader for {} successfully loaded beans", name);

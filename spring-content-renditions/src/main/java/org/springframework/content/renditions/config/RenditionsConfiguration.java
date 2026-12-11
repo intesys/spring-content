@@ -19,6 +19,12 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.annotation.Order;
 
+/**
+ * Configuration of the renditions: the built-in renderers, the external rendition provider
+ * loaders and the refreshable {@code renditionService} bean.
+ *
+ * @author marcobelligoli
+ */
 @Configuration
 @ComponentScan(basePackageClasses = PdfToJpegRenderer.class)
 @PropertySource("classpath:renditions.properties")

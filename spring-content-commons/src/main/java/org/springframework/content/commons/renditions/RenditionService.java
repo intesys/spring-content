@@ -2,6 +2,11 @@ package org.springframework.content.commons.renditions;
 
 import java.io.InputStream;
 
+/**
+ * Converts content from one MIME type to another, using the available rendition providers.
+ *
+ * @author marcobelligoli
+ */
 public interface RenditionService {
 
 	public boolean canConvert(String fromMimeType, String toMimeType);

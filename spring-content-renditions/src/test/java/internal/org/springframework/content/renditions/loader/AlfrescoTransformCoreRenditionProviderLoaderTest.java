@@ -180,6 +180,20 @@ class AlfrescoTransformCoreRenditionProviderLoaderTest {
         assertEquals(List.of(BEAN_PREFIX + HTML), service.getRenditionProviderNames());
     }
 
+    @Test
+    void removesTheProvidersWhenTheConfigurationHasNoTransformers() {
+
+        stubTransformCore(transformer(HTML, PDF));
+        loader.loadBeans();
+        assertTrue(registry.containsBeanDefinition(BEAN_PREFIX + HTML));
+
+        // a configuration without the transformers list offers nothing
+        when(restTemplate.getForObject(anyString(), eq(AlfrescoTransformCoreConfig.class))).thenReturn(new AlfrescoTransformCoreConfig());
+        loader.loadBeans();
+
+        assertFalse(registry.containsBeanDefinition(BEAN_PREFIX + HTML));
+    }
+
     private void stubTransformCore(AlfrescoTransformCoreConfig.Transformer... transformers) {
 
         AlfrescoTransformCoreConfig config = new AlfrescoTransformCoreConfig();

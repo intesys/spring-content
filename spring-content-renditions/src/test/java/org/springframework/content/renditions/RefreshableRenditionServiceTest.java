@@ -28,11 +28,15 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.content.commons.renditions.RenditionProvider;
 import org.springframework.content.commons.renditions.RenditionService;
 import org.springframework.content.renditions.loader.ExternalRenditionProviderLoader;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 
 import java.io.ByteArrayInputStream;
@@ -174,6 +178,44 @@ class RefreshableRenditionServiceTest {
         }
 
         @Test
+        @DisplayName("uses the providers of the parent bean factory")
+        void usesProvidersOfTheParentBeanFactory() throws IOException {
+
+            register("parent_provider", HTML, PDF);
+            DefaultListableBeanFactory child = new DefaultListableBeanFactory(beanFactory);
+            child.registerBeanDefinition("child_provider", BeanDefinitionBuilder.genericBeanDefinition(TestProvider.class)
+                                                                                .addConstructorArgValue("child_provider")
+                                                                                .addConstructorArgValue(TEXT)
+                                                                                .addConstructorArgValue(PNG)
+                                                                                .getBeanDefinition());
+
+            RefreshableRenditionService service = new RefreshableRenditionService(child, List.of(loaderA, loaderB));
+
+            assertEquals(List.of("child_provider", "parent_provider"), service.getRenditionProviderNames());
+            assertTrue(service.canConvert(HTML, PDF));
+            assertEquals("parent_provider", read(service.convert(HTML, new ByteArrayInputStream(new byte[0]), PDF)));
+        }
+
+        @Test
+        @DisplayName("leaves out the providers that are not autowire candidates")
+        void leavesOutProvidersThatAreNotAutowireCandidates() {
+
+            register("static", TEXT, PNG);
+            AbstractBeanDefinition hidden = BeanDefinitionBuilder.genericBeanDefinition(TestProvider.class)
+                                                                 .addConstructorArgValue("hidden")
+                                                                 .addConstructorArgValue(HTML)
+                                                                 .addConstructorArgValue(PDF)
+                                                                 .getBeanDefinition();
+            hidden.setAutowireCandidate(false);
+            beanFactory.registerBeanDefinition("hidden", hidden);
+
+            RefreshableRenditionService service = newService();
+
+            assertEquals(List.of("static"), service.getRenditionProviderNames());
+            assertFalse(service.canConvert(HTML, PDF));
+        }
+
+        @Test
         @DisplayName("current() keeps the providers of the time it was called")
         void currentIsStable() {
 
@@ -219,6 +261,18 @@ class RefreshableRenditionServiceTest {
             RefreshableRenditionService service = newService();
 
             assertEquals(List.of("static_ordered", "static_unordered"), service.getRenditionProviderNames());
+        }
+
+        @Test
+        @DisplayName("honours @Order on the @Bean methods of statically declared providers")
+        void honoursOrderOfBeanMethods() throws IOException {
+
+            try (var context = new AnnotationConfigApplicationContext(BeanMethodOrderConfig.class)) {
+                RefreshableRenditionService service = new RefreshableRenditionService(context.getBeanFactory(), List.of());
+
+                assertEquals(List.of("ordered", "unordered"), service.getRenditionProviderNames());
+                assertEquals("ordered", read(service.convert(HTML, new ByteArrayInputStream(new byte[0]), PDF)));
+            }
         }
 
         @Test
@@ -398,6 +452,27 @@ class RefreshableRenditionServiceTest {
         public OrderedProvider() {
 
             super("ordered", TEXT, PNG);
+        }
+    }
+
+    /**
+     * Two providers for the same conversion: the one with {@code @Order} on its {@code @Bean}
+     * method is declared last.
+     */
+    @Configuration(proxyBeanMethods = false)
+    static class BeanMethodOrderConfig {
+
+        @Bean
+        TestProvider unordered() {
+
+            return new TestProvider("unordered", HTML, PDF);
+        }
+
+        @Bean
+        @Order(1)
+        TestProvider ordered() {
+
+            return new TestProvider("ordered", HTML, PDF);
         }
     }
 

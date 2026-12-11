@@ -21,6 +21,7 @@ package internal.org.springframework.content.fragments;
 import internal.org.springframework.content.commons.renditions.RenditionServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.content.commons.annotations.MimeType;
 import org.springframework.content.commons.renditions.RenditionProvider;
 import org.springframework.content.commons.renditions.RenditionService;
@@ -36,8 +37,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -124,6 +127,37 @@ class RenderableImplTest {
     }
 
     @Test
+    @DisplayName("uses the rendition service itself when current() returns null, as a mock does")
+    void usesTheServiceWhenCurrentIsNull() throws IOException {
+
+        RenditionService service = mock(RenditionService.class);
+        when(service.canConvert(JPEG, PNG)).thenReturn(true);
+        when(service.convert(eq(JPEG), any(), eq(PNG))).thenReturn(new ByteArrayInputStream("mock".getBytes(StandardCharsets.UTF_8)));
+        @SuppressWarnings("unchecked")
+        ContentStore<Object, String> store = mock(ContentStore.class);
+        when(store.getContent(any())).thenReturn(new ByteArrayInputStream(new byte[0]));
+        RenderableImpl renderable = new RenderableImpl();
+        renderable.setRenditionService(service);
+        renderable.setContentStore(store);
+
+        InputStream rendition = renderable.getRendition(new Entity(JPEG), PNG);
+
+        assertArrayEquals("mock".getBytes(StandardCharsets.UTF_8), rendition.readAllBytes());
+    }
+
+    @Test
+    @DisplayName("without a rendition service bean, a provider that cannot be created makes the startup fail")
+    void failsAtStartupWhenAProviderCannotBeCreated() {
+
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean("provider", FailingProvider.class);
+            context.registerBean("renderable", RenderableImpl.class);
+
+            assertThrows(BeanCreationException.class, context::refresh);
+        }
+    }
+
+    @Test
     @DisplayName("the default current() of a rendition service is the service itself")
     void defaultCurrentIsTheServiceItself() {
 
@@ -168,6 +202,17 @@ class RenderableImplTest {
         public InputStream convert(InputStream fromInputSource, String toMimeType) {
 
             return new ByteArrayInputStream("provider".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * Provider that cannot be created.
+     */
+    public static class FailingProvider extends JpegToPngProvider {
+
+        public FailingProvider() {
+
+            throw new IllegalStateException("cannot create provider");
         }
     }
 

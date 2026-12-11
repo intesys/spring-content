@@ -18,16 +18,22 @@
  */
 package org.springframework.content.renditions.loader;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.content.renditions.RefreshableRenditionService;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -103,6 +109,32 @@ class ExternalRenditionProviderLoaderExecutorTest {
 
         verify(loader2).loadBeans();
         verify(renditionService).refresh();
+    }
+
+    @Test
+    @DisplayName("logs the error of a failing loader with its stack trace")
+    void logsTheErrorOfAFailingLoader() {
+
+        when(loader1.getLoaderName()).thenReturn("loader1");
+        doThrow(new IllegalStateException("service down")).when(loader1).loadBeans();
+        var executor = new ExternalRenditionProviderLoaderExecutor(false, loader1);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ExternalRenditionProviderLoaderExecutor.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            executor.loadExternalRenditionProviders();
+        }
+        finally {
+            logger.detachAppender(appender);
+        }
+
+        assertTrue(appender.list.stream()
+                                .anyMatch(event -> event.getLevel() == Level.WARN
+                                                   && event.getFormattedMessage().contains("loader1")
+                                                   && event.getThrowableProxy() != null),
+                   () -> "Expected a WARN log with the stack trace, got " + appender.list);
     }
 
     @Test

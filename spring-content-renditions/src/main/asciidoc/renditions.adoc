@@ -171,6 +171,11 @@ loading at startup is disabled, and then refreshes the rendition service:
 ====
 [source, java]
 ----
+@Configuration
+@EnableScheduling
+public class SchedulingConfig {
+}
+
 @Component
 public class RenditionProvidersRefresher {
 
@@ -194,11 +199,17 @@ A refresh works as follows:
 * a provider that cannot be created is logged and left out, and the other providers remain usable (when the application starts, a statically declared
 provider that cannot be created still makes the startup fail);
 * the conversions already running keep the previous providers; the calls started after the refresh use the new ones;
-* the providers are matched in a stable order: first the statically declared providers, by `@Order` / `Ordered` and then in registration order, then the providers of each loader, by loader
-order (`@Order` / `Ordered`) and bean name.
+* the providers are matched in a stable order: first the statically declared providers, by `@Order` / `Ordered` (on the provider class or on its `@Bean`
+method) and then in registration order, then the providers of each loader, by loader order (`@Order` / `Ordered`) and bean name;
+* the providers are the `RenditionProvider` beans that could be injected by type, as before: the beans of the parent contexts are included, the
+definitions that are not autowire candidates are left out.
 
 `canConvert` and `convert` are two separate calls, so a refresh can run in between. To run both on the same providers, call them on
 `RenditionService.current()`, which returns the snapshot in use.
+
+IMPORTANT: Do not inject the `RenditionProvider` beans (for example as `List<RenditionProvider>`) into your own beans: use the `RenditionService` bean instead.
+An injected provider is registered as a dependency of the bean that receives it, so when a loader removes or replaces that provider, Spring destroys the
+bean that received it, and the beans that depend on it.
 
 == ExternalRenditionProviderLoader Extension Point
 
@@ -207,7 +218,8 @@ If you need to dynamically load beans of type `RenditionProvider` like the Alfre
 1. the logic for register beans;
 2. the loader name;
 3. optionally, which `RenditionProvider` beans it registered (`ownsRenditionProvider`), so that its providers are matched in loader order and bean name.
-Providers that no loader claims are treated as statically declared: they are still used, but their position can change when a bean is removed and registered again.
+Providers that no loader claims are treated as statically declared: they are still used, but they are ordered with the statically declared providers, by
+registration order, so a provider that the loader removes and registers again moves after the others.
 
 .Implementing the ExternalRenditionProviderLoader Extension Point
 ====

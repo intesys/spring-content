@@ -112,7 +112,7 @@ public class ExternalRenditionProviderLoaderExecutor {
                 loader.loadBeans();
             }
             catch (Exception ex) {
-                LOGGER.warn("Error loading beans for loader {} -> [{}]", loader.getLoaderName(), ex.getMessage());
+                LOGGER.warn("Error loading beans for loader {} -> [{}]", loader.getLoaderName(), ex.getMessage(), ex);
             }
         }
     }
