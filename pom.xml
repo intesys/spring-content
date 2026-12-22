@@ -348,7 +348,7 @@ Integrates with Spring Data, Spring Data REST and Apache Solr</description>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-source-plugin</artifactId>
-                        <version>3.4.0</version>
+                        <version>3.5.0</version>
                         <executions>
                             <execution>
                                 <id>attach-sources</id>
